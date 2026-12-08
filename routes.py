@@ -199,6 +199,45 @@ def _vst_search_roots() -> list[Path]:
     return [p for p in roots if p.exists()]
 
 
+def _resolve_bundled_vst(bundled: str) -> Path | None:
+    """Resolve a seed-catalog ``bundled`` relpath to an existing file, or None.
+
+    The relpath is relative to ``_plugin_dir`` and includes the ``vst/`` prefix
+    (e.g. ``vst/pedals/CH-2.vst3``). In a dev checkout the file lives under
+    ``_plugin_dir``; in a packaged desktop build ``_plugin_dir/vst`` is stripped
+    and the pack is downloaded into the writable ``_downloaded_vst_root()`` —
+    which is itself the ``vst`` dir, so the leading ``vst/`` is stripped before
+    joining. Returns the first existing path (bundled root wins)."""
+    if not bundled:
+        return None
+    p = _plugin_dir / bundled
+    if p.exists():
+        return p
+    if _config_dir is not None:
+        rel = bundled[len("vst/"):] if bundled.startswith("vst/") else bundled
+        p = _downloaded_vst_root() / rel
+        if p.exists():
+            return p
+    return None
+
+
+def _is_bundled_vst_path(vst_path: str) -> bool:
+    """True if a VST path is one of rig_builder's own plugins — under the
+    read-only bundled root (``_plugin_dir``) or the writable downloaded root
+    (packaged builds, where ``_plugin_dir/vst`` is stripped)."""
+    if not vst_path:
+        return False
+    if str(vst_path).startswith(str(_plugin_dir)):
+        return True
+    if _config_dir is not None:
+        try:
+            Path(vst_path).relative_to(_downloaded_vst_root())
+            return True
+        except ValueError:
+            pass
+    return False
+
+
 def _vst_pack_manifest() -> dict:
     """Parsed data/vst_packs.json ({platform: {url, sha256, bytes}}), or {}."""
     try:
@@ -2354,8 +2393,12 @@ def _pick_installed_primary_vst(rs_gear: str, known_lookup: dict) -> dict | None
             continue
         bundled = cand.get("bundled")
         if bundled:
-            bpath = _plugin_dir / bundled
-            if bpath.exists():
+            # Resolve against the bundled root AND the downloaded root — in
+            # packaged builds _plugin_dir/vst is stripped and the pack lands in
+            # _downloaded_vst_root(), so the downloaded copy must be considered
+            # (#1148).
+            bpath = _resolve_bundled_vst(bundled)
+            if bpath is not None:
                 return {"vst_path": str(bpath),
                         "vst_format": cand.get("format") or "VST3"}
     for cand in candidates:
@@ -7007,9 +7050,10 @@ def _reassign_bundled_vsts_factory() -> int:
         if rs_gear not in pick_cache:
             p = _pick_installed_primary_vst(rs_gear, known)
             # Only BUNDLED plugins (shipped with rig_builder) — the "original"
-            # VST gears we always want restored.
+            # VST gears we always want restored. In packaged builds those live
+            # in the downloaded root, not _plugin_dir, so accept both (#1148).
             pick_cache[rs_gear] = p if (p and p.get("vst_path")
-                and str(p["vst_path"]).startswith(str(_plugin_dir))) else None
+                and _is_bundled_vst_path(p["vst_path"])) else None
         pick = pick_cache[rs_gear]
         if not pick:
             continue
