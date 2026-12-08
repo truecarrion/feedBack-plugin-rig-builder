@@ -2828,6 +2828,14 @@ const RbMegaChain = (function () {
         const totalStages = chainSpec.length || 0;
         if (!totalStages) return;
 
+        // Apply the active tone's per-tone noise gate so in-song tone switches
+        // update the engine gate — each tone carries its own gate (including the
+        // high-gain auto-gate). A tone with no stored gate normalises to
+        // enabled:false (gate off). Without this, the initial buildForSong gate
+        // was the only one ever pushed, so switching tones left the gate stuck
+        // (#1149).
+        try { rbApplyToneGate(tone && tone.gate, {}); } catch (_) {}
+
         // Build a map: idx → desired bypass. Default for every slot is
         // bypassed=true (passthrough). For master + active-tone slots,
         // use the persisted bypass from the backend.

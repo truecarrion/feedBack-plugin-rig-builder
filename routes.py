@@ -10848,6 +10848,11 @@ def setup(app, context):
                 "tone_key": tone_key,
                 "aliases": _aliases,
                 "preset_id": int(preset_id),
+                # Per-tone noise gate (enabled/threshold/release/depth), including
+                # the high-gain auto-gate. The front-end applies the ACTIVE tone's
+                # gate on every tone switch so a song's tones each carry their own
+                # gate during playback (#1149).
+                "gate": _preset_gate(int(preset_id)),
                 "slots": slots_list,
                 "stage_count": len(slots_list),
             })
@@ -10868,6 +10873,11 @@ def setup(app, context):
             "filename": decoded,
             "native_preset": {"version": 1, "chain": chain},
             "tones": tone_index,
+            # Top-level gate = the first tone's gate, so the initial
+            # rbLoadNativePresetPayload applies a sensible gate before
+            # _applyActiveTone refines it to the highway-resolved active tone
+            # (#1149). Mirrors the single-tone native_preset_full `gate` field.
+            "gate": tone_index[0]["gate"] if tone_index else None,
             "master_pre_count":  len(master_pre_stages),
             "master_post_count": len(master_post_stages),
             "master_pre_slots":  master_pre_slots,
